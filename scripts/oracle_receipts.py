@@ -244,11 +244,11 @@ def validate_receipt(receipt: dict[str, Any]) -> None:
 
 def write_receipt_atomic(receipt_dir: Path, receipt: dict[str, Any]) -> Path:
     validate_receipt(receipt)
-    receipt_dir.mkdir(parents=True, exist_ok=True)
     destination = receipt_dir / f"{receipt['receiptKey']}.json"
     descriptor = -1
-    temporary = Path()
+    temporary: Path | None = None
     try:
+        receipt_dir.mkdir(parents=True, exist_ok=True)
         descriptor, temporary_name = tempfile.mkstemp(
             prefix=f".{receipt['receiptKey']}.", suffix=".tmp", dir=receipt_dir)
         temporary = Path(temporary_name)
@@ -262,6 +262,6 @@ def write_receipt_atomic(receipt_dir: Path, receipt: dict[str, Any]) -> Path:
     finally:
         if descriptor != -1:
             os.close(descriptor)
-        if temporary and temporary.exists():
+        if temporary is not None:
             temporary.unlink(missing_ok=True)
     return destination

@@ -329,6 +329,37 @@ class ExternalOracleReceiptTests(unittest.TestCase):
         self.assertFalse(list(self.receipt_dir.glob("*.tmp")))
         self.assertEqual(["second"], json.loads(destination.read_text())["diagnostics"])
 
+    def test_mkstemp_failure_reports_receipt_error(self) -> None:
+        receipt = receipt_template(self.dwg_entry(), "not-configured", "unavailable",
+                                   "optional", "skipped", "tool-unavailable", [])
+        with mock.patch("oracle_receipts.tempfile.mkstemp",
+                        side_effect=PermissionError("cannot create temporary file")):
+            with self.assertRaisesRegex(ReceiptError, "cannot write receipt"):
+                write_receipt_atomic(self.receipt_dir, receipt)
+        self.assertTrue(Path.cwd().is_dir())
+        self.assertFalse(list(self.receipt_dir.iterdir()))
+
+    def test_failed_replace_preserves_previous_receipt(self) -> None:
+        receipt = receipt_template(self.dwg_entry(), "not-configured", "unavailable",
+                                   "optional", "skipped", "tool-unavailable", ["first"])
+        destination = write_receipt_atomic(self.receipt_dir, receipt)
+        original = destination.read_bytes()
+        receipt["diagnostics"] = ["second"]
+        with mock.patch("oracle_receipts.os.replace",
+                        side_effect=OSError("cannot replace receipt")):
+            with self.assertRaisesRegex(ReceiptError, "cannot write receipt"):
+                write_receipt_atomic(self.receipt_dir, receipt)
+        self.assertEqual(original, destination.read_bytes())
+        self.assertEqual([destination], list(self.receipt_dir.iterdir()))
+
+    def test_receipt_directory_failure_reports_receipt_error(self) -> None:
+        receipt = receipt_template(self.dwg_entry(), "not-configured", "unavailable",
+                                   "optional", "skipped", "tool-unavailable", [])
+        self.receipt_dir.write_text("not a directory", encoding="utf-8")
+        with self.assertRaisesRegex(ReceiptError, "cannot write receipt"):
+            write_receipt_atomic(self.receipt_dir, receipt)
+        self.assertEqual("not a directory", self.receipt_dir.read_text(encoding="utf-8"))
+
     def test_producing_receipts_require_an_output_hash(self) -> None:
         fixture = {
             "id": "fixture-ac1015",
